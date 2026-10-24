@@ -140,6 +140,7 @@ each for {hold_s:.0f} s, up to Present_Load {cap:.0f} ({cap / 10:.0f} % duty; th
     rig.run(1.0, g, "contact")
     p0 = float(np.median(rig.recent("pos", j, 0.5)))
     print(f"[stall] contact at {p0:.0f} counts")
+    rig.meta.update(joint=joint, joint_index=j, direction=direction, p0=p0, hold_s=hold_s, load_cap=cap)
 
     step = step or max(2.0, round(cap / DEFAULT_GAIN_LOAD_PER_COUNT / 12))
     k = 0.0

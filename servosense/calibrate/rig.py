@@ -48,7 +48,8 @@ class Limits:
     load_frac: float = 0.9  # stop if |Present_Load| stays above this fraction of the joint's Overload_Torque ...
     load_time_s: float = 1.0  # ... for this long (the firmware latches after Protection_Time = 2 s above 100 %)
     max_temp_c: float = 55.0  # Max_Temperature_Limit is 70
-    min_volt: float = 4.2  # V; firmware Min_Voltage_Limit is 4.0
+    min_volt: float = 4.2  # V, median over the six servos (the wrist / gripper readings dip alone on a real arm) ...
+    volt_time_s: float = 0.5  # ... sustained this long
 
 
 def open_lerobot_bus(port: str):
@@ -94,6 +95,8 @@ class Rig:
         self.overload_load = np.minimum(overload, self.config["Max_Torque_Limit"]).astype(float)
         self.goal = self.read()["pos"].astype(float)
         self._over_t = np.zeros(len(self.names))
+        self._low_v_t = 0.0
+        self.meta: dict = {}  # experiments put their settings here as they go, so an interrupted run keeps them
         self._clear_log()
 
     # --- registers ---
@@ -152,6 +155,7 @@ class Rig:
     def freeze(self) -> None:
         """Goal = present position (used after a limit or an error)."""
         self._over_t[:] = 0.0
+        self._low_v_t = 0.0
         try:
             self.set_goal(self.read()["pos"])
         except Exception as e:  # noqa: BLE001 - best effort on the way out
@@ -238,14 +242,17 @@ class Rig:
         lim = self.limits
         over = np.abs(s["load"]) > lim.load_frac * self.overload_load
         self._over_t = np.where(over, self._over_t + 1 / self.hz, 0.0)
+        # Supply: the median servo, sustained. Single servos (seen: gripper 3.8 V, wrist 4.3 V for one sample while
+        # the shoulder read 5.3 V) report short dips that are not the supply.
+        self._low_v_t = self._low_v_t + 1 / self.hz if np.median(s["volt"]) * 0.1 < lim.min_volt else 0.0
         msg = None
         if (self._over_t >= lim.load_time_s).any():
             j = int(np.argmax(self._over_t))
             msg = f"{self.names[j]} Present_Load {s['load'][j]} above {lim.load_frac:.0%} of its overload threshold"
         elif s["temp"].max() > lim.max_temp_c:
             msg = f"{self.names[int(np.argmax(s['temp']))]} at {s['temp'].max()} C"
-        elif s["volt"].min() * 0.1 < lim.min_volt:
-            msg = f"supply sagged to {s['volt'].min() * 0.1:.1f} V"
+        elif self._low_v_t >= lim.volt_time_s:
+            msg = f"supply sagged to {np.median(s['volt']) * 0.1:.1f} V"
         if msg:
             self.freeze()
             raise SafetyStop(msg)

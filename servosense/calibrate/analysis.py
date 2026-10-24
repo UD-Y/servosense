@@ -113,6 +113,18 @@ def stall_points(run: Run) -> np.ndarray:
     return np.array(rows)
 
 
+def _infer_stall_meta(run: Run) -> None:
+    """Stall runs stopped before the end (older runs saved no settings): the joint is the one that moved most."""
+    if "joint_index" in run.meta:
+        return
+    d = run.data
+    j = int(np.argmax(np.ptp(d["pos"], axis=0)))
+    app = run.mask("approach")
+    direction = int(np.sign(np.mean(d["goal"][app, j] - d["pos"][app, j]))) or 1
+    overload = min(run.cfg("Overload_Torque", j) * 10, run.cfg("Max_Torque_Limit", j))
+    run.meta.update(joint=run.info["joints"][j], joint_index=j, direction=direction, load_cap=0.7 * overload)
+
+
 def fit_stall(run: Run) -> dict:
     j, direction = run.meta["joint_index"], run.meta["direction"]
     kp = run.cfg("P_Coefficient", j)
@@ -122,7 +134,8 @@ def fit_stall(run: Run) -> dict:
     load_sign = int(np.sign(np.sum(load * err)))  # +1: Present_Load > 0 when Goal > Present (servosense convention)
     lo = load * direction * load_sign
     cap = run.meta["load_cap"]
-    sel = (e > 2.5) & (lo < 0.98 * cap)
+    held = np.arange(len(e)) <= int(np.argmax(e))  # after the peak error the stop gave way (block slipped)
+    sel = (e > 2.5) & (lo < 0.98 * cap) & held
     if sel.sum() < 3:
         raise ValueError(f"{run.path.name}: fewer than 3 usable stall points")
     a, b = np.polyfit(e[sel], lo[sel], 1)
@@ -135,6 +148,10 @@ def fit_stall(run: Run) -> dict:
     amps = cur * CURRENT_LSB_A
     csel = sel & (cur > 0)
     s_i, c_i = np.polyfit(volt[csel] * duty[csel], amps[csel], 1) if csel.sum() >= 3 else (np.nan, np.nan)
+    # Alternative: the servo senses supply-side current, duty * motor current = V duty^2 / R at a stall.
+    k_q = float(np.sum(amps[csel] * duty[csel] ** 2) / np.sum(duty[csel] ** 4)) if csel.sum() >= 3 else np.nan
+    rms_lin = float(np.std(amps[csel] - (s_i * volt[csel] * duty[csel] + c_i))) if csel.sum() >= 3 else np.nan
+    rms_quad = float(np.std(amps[csel] - k_q * duty[csel] ** 2)) if csel.sum() >= 3 else np.nan
     raw_cur = run.data["cur"][:, j]
     return {
         "joint": run.meta["joint"], "run": run.path.stem, "kp": kp, "points": pts.tolist(),
@@ -146,6 +163,11 @@ def fit_stall(run: Run) -> dict:
         "sign_matches_servosense": load_sign > 0,
         "resistance": float(1 / s_i) if s_i and s_i > 0 else float("nan"),
         "current_offset_A": float(c_i),
+        "current_rms_linear_mA": rms_lin * 1e3,
+        "current_rms_duty2_mA": rms_quad * 1e3,
+        "current_duty2_A": k_q,  # Present_Current [A] = k * duty^2 at a stall
+        "resistance_duty2": float(np.mean(volt[csel]) / k_q) if k_q and k_q > 0 else float("nan"),
+        "current_law": "duty^2 (supply side)" if rms_quad < rms_lin else "linear (motor current)",
         "current_sign_bit_seen": bool((raw_cur > 0x7FFF).any()),
         "max_velocity_counts_s": float(np.abs(vel).max()),
     }
@@ -164,7 +186,9 @@ def liftlower_rows(run: Run, kt: float, resistance: float) -> list[dict]:
     rows = []
     for v in m["speeds_dps"]:
         sel = run.mask(f"sweep:{v:g}")
-        g, pos, vel = d["goal"][sel, j], d["pos"][sel, j], d["vel"][sel, j].astype(float)
+        g, pos = d["goal"][sel, j], d["pos"][sel, j].astype(float)
+        # Speed from positions: Present_Velocity comes in steps of 50 counts/s (coarse at 5 deg/s = 57 counts/s).
+        vel = np.gradient(pos, d["t"][sel])
         load, volt = d["load"][sel, j].astype(float), d["volt"][sel, j] * 0.1
         moving = np.sign(g - pos)  # toward the goal (the pass's end point, or the leading host goal)
         fast = np.abs(vel) > 0.5 * v * COUNTS_PER_DEG
@@ -309,12 +333,16 @@ def analyze(directory: str | Path, figures: bool = True) -> dict:
     res["noise"] = [fit_noise(r) for r in runs if r.name == "noise"]
     res["stall"] = []
     for r in runs:
-        if r.name.startswith("stall_"):
+        if r.name == "partial_stall" and r.tags("step:"):
+            _infer_stall_meta(r)
+        if r.name.startswith("stall_") or (r.name == "partial_stall" and "joint_index" in r.meta):
             try:
                 res["stall"].append(fit_stall(r))
             except ValueError as e:
                 print(f"[fit] skipped: {e}")
-    stall_ok = [s for s in res["stall"] if not math.isnan(s["resistance"])]
+    # R from the current only if the current follows servosense's motor-current law; with supply-side sensing
+    # (duty^2) the current scale (6.5 mA/count) and R cannot be separated, so R keeps the prior.
+    stall_ok = [s for s in res["stall"] if not math.isnan(s["resistance"]) and s["current_law"].startswith("linear")]
     resistance = float(np.median([s["resistance"] for s in stall_ok])) if stall_ok else prior.resistance
 
     rows = []
@@ -401,13 +429,14 @@ def report(res: dict, prior: STS3215Params, measured: STS3215Params, prov: dict,
         pred = 1000 * RAD_PER_COUNT * 16 * prior.error_gain
         L += ["## Stall staircase (firmware P loop, sign, resistance)", "",
               "| run | load/count (pred {:.2f}) | error_gain (prior {:.3f}) | start-up duty | dead zone | "
-              "R [ohm] (prior {:.2f}) | load sign = servosense | Present_Current sign bit | fit rms |".format(
+              "R [ohm] (prior {:.2f}) | Present_Current law (rms linear / duty^2, mA) | load sign = servosense | fit rms |".format(
                   pred, prior.error_gain, prior.resistance),
               "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
         for s in res["stall"]:  # noqa: B020
             L.append(f"| {s['run']} | {s['load_per_count']:.2f} | {s['error_gain']:.3f} | {s['min_startup_duty']:.4f} | "
-                     f"{_f(s['dead_zone_counts'], '.1f')} | {_f(s['resistance'], '.2f')} | {'yes' if s['sign_matches_servosense'] else '**NO, flip**'} | "
-                     f"{'seen' if s['current_sign_bit_seen'] else 'never'} | {s['rms_resid_load']:.1f} |")  # fmt: skip
+                     f"{_f(s['dead_zone_counts'], '.1f')} | {_f(s['resistance'], '.2f')} | {s['current_law']} "
+                     f"({s['current_rms_linear_mA']:.1f} / {s['current_rms_duty2_mA']:.1f}) | "
+                     f"{'yes' if s['sign_matches_servosense'] else '**NO, flip**'} | {s['rms_resid_load']:.1f} |")  # fmt: skip
         L.append("")
     if res["liftlower"]:
         L += ["## Lift / lower (gearbox friction, push vs back-drive)", "",

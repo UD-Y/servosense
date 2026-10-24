@@ -110,6 +110,7 @@ def main(argv=None) -> int:
     rig = Rig(bus, out, hz=args.hz, calibration=load_calibration(args.robot_id), port=args.port)
     print(f"[rig] {'SIMULATED' if args.sim else args.port}, logging to {out}/ at {args.hz:g} Hz")
     done = False
+    stop_reason = None
     try:
         if args.cmd == "inventory":
             experiments.inventory(rig)
@@ -130,13 +131,19 @@ def main(argv=None) -> int:
             analysis.analyze(out)
         done = True
     except SafetyStop as e:
+        stop_reason = f"safety stop: {e}"
         print(f"\n[SAFETY STOP] {e}. The arm is holding its present pose.")
     except (Abort, KeyboardInterrupt):
-        print("\n[aborted] the arm is holding its present pose.")
+        stop_reason = "stopped by the operator"
+        print("\n[stopped] the arm is holding its present pose.")
         rig.freeze()
+    except Exception as e:
+        stop_reason = f"error: {e!r}"
+        rig.freeze()
+        raise
     finally:
         if not done and rig._log["t"]:
-            rig.save(f"partial_{args.cmd}", {"aborted": True})
+            rig.save(f"partial_{args.cmd}", {"aborted": True, "reason": stop_reason, **rig.meta})
         if args.cmd not in ("inventory", "pose"):  # these never switch torque on
             rig.release()
         bus.disconnect(disable_torque=False)

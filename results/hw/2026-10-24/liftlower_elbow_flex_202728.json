@@ -1,0 +1,288 @@
+{
+ "experiment": "liftlower_elbow_flex",
+ "meta": {
+  "joint": "elbow_flex",
+  "joint_index": 2,
+  "mass_g": 0.0,
+  "lever_m": 0.0,
+  "added_torque_nm": 0.0,
+  "amp_counts": 170.66666666666669,
+  "speeds_dps": [
+   5.0,
+   30.0
+  ],
+  "center": 2025.0,
+  "hold_load": 46.8,
+  "hold_err": -8.7
+ },
+ "tags": [
+  "hold",
+  "sweep:5",
+  "pause",
+  "sweep:30"
+ ],
+ "joints": [
+  "shoulder_pan",
+  "shoulder_lift",
+  "elbow_flex",
+  "wrist_flex",
+  "wrist_roll",
+  "gripper"
+ ],
+ "hz": 30.0,
+ "simulated": false,
+ "port": "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B61033760-if00",
+ "limits": {
+  "load_frac": 0.9,
+  "load_time_s": 1.0,
+  "max_temp_c": 55.0,
+  "min_volt": 4.2
+ },
+ "config": {
+  "Operating_Mode": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "P_Coefficient": [
+   16,
+   16,
+   16,
+   16,
+   16,
+   16
+  ],
+  "D_Coefficient": [
+   32,
+   32,
+   32,
+   32,
+   32,
+   32
+  ],
+  "I_Coefficient": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "Max_Torque_Limit": [
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   500
+  ],
+  "Torque_Limit": [
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   500
+  ],
+  "Protection_Current": [
+   500,
+   500,
+   500,
+   500,
+   500,
+   250
+  ],
+  "Protective_Torque": [
+   20,
+   20,
+   20,
+   20,
+   20,
+   20
+  ],
+  "Protection_Time": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "Overload_Torque": [
+   80,
+   80,
+   80,
+   80,
+   80,
+   25
+  ],
+  "Over_Current_Protection_Time": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "Minimum_Startup_Force": [
+   16,
+   16,
+   16,
+   16,
+   16,
+   16
+  ],
+  "CW_Dead_Zone": [
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "CCW_Dead_Zone": [
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "Min_Position_Limit": [
+   779,
+   773,
+   891,
+   813,
+   0,
+   1185
+  ],
+  "Max_Position_Limit": [
+   3312,
+   3184,
+   3108,
+   3202,
+   4095,
+   2636
+  ],
+  "Homing_Offset": [
+   1821,
+   -1366,
+   -1610,
+   -1863,
+   -1303,
+   -1405
+  ],
+  "Max_Voltage_Limit": [
+   80,
+   80,
+   80,
+   80,
+   80,
+   80
+  ],
+  "Min_Voltage_Limit": [
+   40,
+   40,
+   40,
+   40,
+   40,
+   40
+  ],
+  "Max_Temperature_Limit": [
+   70,
+   70,
+   70,
+   70,
+   70,
+   70
+  ],
+  "Acceleration": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "Phase": [
+   12,
+   12,
+   12,
+   12,
+   12,
+   12
+  ],
+  "Model_Number": [
+   777,
+   777,
+   777,
+   777,
+   777,
+   777
+  ],
+  "Firmware_Major_Version": [
+   3,
+   3,
+   3,
+   3,
+   3,
+   3
+  ],
+  "Firmware_Minor_Version": [
+   10,
+   10,
+   10,
+   10,
+   10,
+   10
+  ]
+ },
+ "calibration": {
+  "shoulder_pan": {
+   "id": 1,
+   "drive_mode": 0,
+   "homing_offset": 1821,
+   "range_min": 779,
+   "range_max": 3312
+  },
+  "shoulder_lift": {
+   "id": 2,
+   "drive_mode": 0,
+   "homing_offset": -1366,
+   "range_min": 773,
+   "range_max": 3184
+  },
+  "elbow_flex": {
+   "id": 3,
+   "drive_mode": 0,
+   "homing_offset": -1610,
+   "range_min": 891,
+   "range_max": 3108
+  },
+  "wrist_flex": {
+   "id": 4,
+   "drive_mode": 0,
+   "homing_offset": -1863,
+   "range_min": 813,
+   "range_max": 3202
+  },
+  "wrist_roll": {
+   "id": 5,
+   "drive_mode": 0,
+   "homing_offset": -1303,
+   "range_min": 0,
+   "range_max": 4095
+  },
+  "gripper": {
+   "id": 6,
+   "drive_mode": 0,
+   "homing_offset": -1405,
+   "range_min": 1185,
+   "range_max": 2636
+  }
+ },
+ "saved": "2026-10-24T20:27:28"
+}

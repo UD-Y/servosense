@@ -1,0 +1,40 @@
+{
+ "params": {
+  "model": "m5",
+  "kt": 1.2717402321162192,
+  "resistance": 2.74580169718352,
+  "error_gain": 0.16281109918742415,
+  "max_pwm": 0.97,
+  "max_current": 0.0,
+  "friction_base": 0.05286249893910219,
+  "friction_viscous": 0.02875750675061869,
+  "friction_stribeck": 7.453456393946817e-09,
+  "dtheta_stribeck": 0.3714206936630544,
+  "alpha": 9.999957365013934,
+  "load_friction_motor": 0.03890079636876726,
+  "load_friction_external": 0.3956959131396163,
+  "load_friction_motor_stribeck": 1.103364634592961e-08,
+  "load_friction_external_stribeck": 0.11929785388391168,
+  "kp_fw": 16.0,
+  "vin": 5.300000000000001,
+  "min_delay": 0,
+  "max_delay": 2,
+  "armature": 0.02160563221423854,
+  "max_velocity": 5.1109355980623965,
+  "dead_zone_counts": 1,
+  "min_startup_duty": 0.012120526918004814,
+  "overload_torque_pct": 80.0,
+  "protection_time_s": 2.0,
+  "holding_pct": 20.0,
+  "counts_per_rev": 4096
+ },
+ "measured_fields": {
+  "vin": "median Present_Voltage under load",
+  "error_gain": "stall staircase (shoulder_pan, gripper)",
+  "min_startup_duty": "stall staircase (shoulder_pan, gripper)",
+  "dead_zone_counts": "stall staircase (shoulder_pan, gripper)",
+  "load_friction_external": "lift/lower at 29 deg/s (one mass: friction_base from the prior)",
+  "load_friction_external_stribeck": "lift/lower slow minus fast (one mass: friction_base from the prior)"
+ },
+ "source_dir": "results/hw/2026-10-24"
+}
