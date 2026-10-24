@@ -88,3 +88,24 @@ def test_stall_never_trips_protection(tmp_path):
     with contextlib.redirect_stdout(io.StringIO()):
         experiments.stall(rig, "elbow_flex", direction=1)
     assert not bool(rig.bus.model._overload.any())
+
+
+def test_liftlower_without_weights(tmp_path):
+    """A single run with no added mass still estimates mu_e (friction_base taken from the prior)."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        experiments.liftlower(Rig(SimBus(), tmp_path), "elbow_flex", mass_g=0.0)
+        res = analysis.analyze(tmp_path, figures=False)
+    slow, fast = res["liftlower"]["5"], res["liftlower"]["30"]
+    assert slow["single_mass"] and fast["single_mass"]
+    assert slow["mu_e"] == pytest.approx(slow["mu_e_pred"], abs=0.03)
+    assert fast["mu_e"] == pytest.approx(fast["mu_e_pred"], abs=0.03)
+    assert slow["arm_gravity_torque"] == pytest.approx(0.30, abs=0.02)  # SimBus elbow gravity
+
+
+def test_options_after_the_experiment_name():
+    from servosense.calibrate.__main__ import build_parser
+
+    a = build_parser().parse_args(["all", "--sim", "--out", "/tmp/x"])
+    assert a.sim and a.out == "/tmp/x"
+    a = build_parser().parse_args(["--sim", "--out", "/tmp/y", "press"])
+    assert a.sim and a.out == "/tmp/y"

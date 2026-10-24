@@ -25,47 +25,58 @@ def _floats(s: str) -> tuple[float, ...]:
     return tuple(float(x) for x in s.split(","))
 
 
+def _add_common(ap: argparse.ArgumentParser, defaults: bool) -> None:
+    def d(value):
+        return value if defaults else argparse.SUPPRESS
+
+    ap.add_argument("--port", default=d(os.environ.get("SERVOSENSE_PORT", "")), help="follower serial port")
+    ap.add_argument("--robot-id", default=d(os.environ.get("SERVOSENSE_ROBOT_ID", "my_follower")),
+                    help="LeRobot calibration id (for degrees in the logs)")
+    ap.add_argument("--out", default=d(None), help="run directory (default results/hw/<date>, or results/hw/sim)")
+    ap.add_argument("--hz", type=float, default=d(30.0), help="read / command rate (LeRobot: 30)")
+    ap.add_argument("--sim", action="store_true", default=d(False), help="simulated arm (SimBus): dry run, no hardware")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m servosense.calibrate", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
-    ap.add_argument("--port", default=os.environ.get("SERVOSENSE_PORT", ""), help="follower serial port")
-    ap.add_argument("--robot-id", default=os.environ.get("SERVOSENSE_ROBOT_ID", "my_follower"),
-                    help="LeRobot calibration id (for degrees in the logs)")
-    ap.add_argument("--out", default=None, help="run directory (default results/hw/<date>, or results/hw/sim)")
-    ap.add_argument("--hz", type=float, default=30.0, help="read / command rate (LeRobot: 30)")
-    ap.add_argument("--sim", action="store_true", help="simulated arm (SimBus): dry run, no hardware")
+    _add_common(ap, defaults=True)
+    # The same options after the experiment name (SUPPRESS: they only override when given there).
+    common = argparse.ArgumentParser(add_help=False)
+    _add_common(common, defaults=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("inventory", help="read-only register dump and checks")
-    p = sub.add_parser("noise", help="hold still (rate, noise), then hand pushes (sign)")
+    sub.add_parser("inventory", parents=[common], help="read-only register dump and checks")
+    p = sub.add_parser("noise", parents=[common], help="hold still (rate, noise), then hand pushes (sign)")
     p.add_argument("--still-s", type=float, default=10.0)
     p.add_argument("--push-s", type=float, default=4.0)
-    p = sub.add_parser("stall", help="error staircase against a padded stop")
+    p = sub.add_parser("stall", parents=[common], help="error staircase against a padded stop")
     p.add_argument("--joint", default="gripper")
     p.add_argument("--direction", type=int, choices=(-1, 1), default=None, help="count direction of the stop "
                    "(default: jog and ask)")  # fmt: skip
     p.add_argument("--step", type=float, default=None, help="error step [counts] (default: ~12 points to the cap)")
     p.add_argument("--hold-s", type=float, default=1.0)
     p.add_argument("--load-frac", type=float, default=0.7, help="stop at this fraction of Overload_Torque")
-    p = sub.add_parser("liftlower", help="sweep a joint up / down under a hung mass (run once per mass)")
+    p = sub.add_parser("liftlower", parents=[common], help="sweep a joint up / down under a hung mass (run once per mass)")
     p.add_argument("--joint", default="elbow_flex")
-    p.add_argument("--mass-g", type=float, required=True, help="added mass [g] (0 for the baseline)")
+    p.add_argument("--mass-g", type=float, default=0.0, help="added mass [g] (default 0: no weights needed)")
     p.add_argument("--lever-m", type=float, default=0.0, help="horizontal distance joint axis -> string [m]")
     p.add_argument("--amp-deg", type=float, default=15.0)
     p.add_argument("--speeds", type=_floats, default=(5.0, 30.0), help="deg/s, comma separated")
-    p = sub.add_parser("press", help="press the gripper tip into a kitchen scale")
+    p = sub.add_parser("press", parents=[common], help="press the gripper tip into a kitchen scale")
     p.add_argument("--joint", default="shoulder_lift")
     p.add_argument("--down", type=int, choices=(-1, 1), default=None, help="count direction of 'down'")
     p.add_argument("--step", type=float, default=6.0, help="initial goal step [counts]")
     p.add_argument("--max-force-n", type=float, default=5.0)
-    p.add_argument("--lever-m", type=float, default=None, help="horizontal distance shoulder_lift axis -> contact [m]")
+    p.add_argument("--lever-m", type=float, default=None, help="horizontal distance shoulder_lift axis -> contact [m] "
+                   "(asked during the run if not given)")  # fmt: skip
     p.add_argument("--elbow-lever-m", type=float, default=None, help="horizontal distance elbow axis -> contact [m]")
-    sub.add_parser("pose", help="torque off; record raw counts at reference poses")
-    sub.add_parser("release", help="switch torque off (after supporting the arm)")
-    p = sub.add_parser("fit", help="fit all runs in a directory and write the report")
+    sub.add_parser("pose", parents=[common], help="torque off; record raw counts at reference poses")
+    sub.add_parser("release", parents=[common], help="switch torque off (after supporting the arm)")
+    p = sub.add_parser("fit", parents=[common], help="fit all runs in a directory and write the report")
     p.add_argument("dir", nargs="?", default=None)
     p.add_argument("--no-figures", action="store_true")
-    sub.add_parser("all", help="with --sim: every experiment then fit (pipeline check)")
+    sub.add_parser("all", parents=[common], help="with --sim: every experiment then fit (pipeline check)")
     return ap
 
 

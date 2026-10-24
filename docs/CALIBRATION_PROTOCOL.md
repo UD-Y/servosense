@@ -27,13 +27,12 @@ have not yet run on hardware.
 | 2 | Kitchen scale, **1 g resolution or better**, >= 1 kg capacity | masses, press | Check it does not auto-switch-off within ~3 min and does not "auto-zero" slowly applied loads (press a finger slowly: the reading must follow). |
 | 3 | A rigid block 1-3 cm wide (wooden block, hard plastic part, thick rubber eraser) | stall (gripper) | Not cardboard or foam alone: too soft. A layer of tape on it is fine. |
 | 4 | A heavy stack of books (>= 2 kg) or a clamp + wooden block | stall (shoulder_pan) | The arm pushes sideways into it with ~5 N; it must not slide. |
-| 5 | Two masses of about **100 g and 200 g**, weighed on the scale to 1 g | lift/lower | Zip bags of coins or washers, or small water bottles. **Tape them to the forearm** rather than hanging them: a hanging mass swings at the turnarounds. |
+| 5 | *Optional:* two masses of about **100 g and 200 g**, weighed to 1 g | lift/lower | Not needed: lift/lower works without them. They improve the friction fit. Bags of coins or small water bottles, **taped** to the forearm (a hanging mass swings). |
 | 6 | Tape (masking or electrical) | lift/lower, press | |
-| 7 | Ruler or tape measure, mm marks | lift/lower, press | For lever arms (horizontal distance from a joint axis to a point). |
-| 8 | Phone with a spirit-level / inclinometer app | lift/lower, pose | To set the forearm horizontal. |
+| 7 | Ruler or tape measure, mm marks | press | Two distances along the table, asked at the end of the press test. |
+| 8 | Phone with a spirit-level app | lift/lower, pose | To set the forearm level. |
 | 9 | A coin or small hard pad | press | Put on the scale pan so the gripper tip presses on something hard. |
 | 10 | Clear table area of ~60 cm around the arm; a few books to raise the scale if needed | press | |
-| 11 | Pen and paper (or a phone note) | lift/lower, press | Record masses and lever arms before each run. |
 
 ## Before you start
 
@@ -96,45 +95,43 @@ The last step is about 56 % duty on body joints, 17 % on the gripper. Each step 
 *Optional:* `--joint elbow_flex` against a block under the forearm gives a third gain value (dead zone not visible:
 gravity pre-loads it).
 
-### 3. Lift / lower under a mass (gearbox friction asymmetry): 3 runs, ~2 min each + set-up
-
-Measure first: the **horizontal distance from the elbow_flex axis to the center of the taped mass**, in metres.
+### 3. Lift / lower (gearbox friction asymmetry): ~2 min, no weights needed
 
 ```bash
-python -m servosense.calibrate liftlower --mass-g 0
-python -m servosense.calibrate liftlower --mass-g 101 --lever-m 0.150    # your weighed mass and measured lever
-python -m servosense.calibrate liftlower --mass-g 203 --lever-m 0.150
+python -m servosense.calibrate liftlower
 ```
 
 *Measures:* the core claim of servosense. Lifting, the motor drives the load through the gearbox; lowering, the load
 back-drives it. The gearbox friction grows with the load (BAM model m5), so Present_Load changes less per newton
-when the load drives (predicted ratio ~0.40 near rest, ~0.57 at speed). Fits `load_friction_external`, its near-rest
-(Stribeck) part, `friction_base`, and a torque scale that checks kt, R and the supply voltage together (1.0 = right).
-*Setup:* upper arm about vertical, **forearm horizontal** (phone level on the forearm), wrist straight. Use the
-**same pose for all three runs** (mark it, or note the inventory-style counts the script prints). Tape the mass on
-top of the forearm at the measured distance.
+when the load drives (predicted ratio ~0.40 near rest, ~0.57 at speed).
+*Setup:* upper arm pointing up, **forearm forward and level** (phone level on the forearm), wrist straight. The
+screen walks you through it.
 *What happens:* the elbow sweeps +-15 deg around the pose: about 16 s at 5 deg/s, then 16 s at 30 deg/s. The
-firmware generates the constant-speed motion (Goal_Velocity, reset afterwards).
+firmware generates the constant-speed motion (Goal_Velocity, reset afterwards). Nothing to type.
+
+*With no weights* (one run, the arm's own forearm as the load) the fit estimates `load_friction_external` and its
+near-rest part, taking the smaller `friction_base` from the prior (checked on the simulated arm: 0.385 vs 0.390 and
+0.229 vs 0.241). *With weights* (optional, better): add runs with ~100 g and ~200 g taped on the forearm, same pose,
+`liftlower --mass-g 101 --lever-m 0.150` (weighed mass; horizontal distance from the elbow motor's centre to the
+mass). Two or more masses fit `friction_base` and a torque scale (checks kt, R and the supply voltage) as well.
 
 ### 4. Press on the scale (contact signal in newtons): ~10 min
 
-Measure first: the horizontal distance from the **shoulder_lift axis** to the gripper tip (contact point), and from
-the **elbow_flex axis** to the tip.
-
 ```bash
-python -m servosense.calibrate press --lever-m 0.24 --elbow-lever-m 0.11
+python -m servosense.calibrate press
 ```
 
 *Measures:* Present_Load counts per newton at the gripper tip on shoulder_lift and elbow_flex, the noise floor at
 0 N, the smallest detectable force, and the stiction band (press vs release at the same goal). This is the sim-to-real
-check of the signal latchbench's telemetry controller uses; servosense predicts a slope between the two friction
-bounds the report prints (sim SO-101 at 7.4 V: 55-90 counts/N).
-*Setup:* scale on the table (raise it on books if needed), tared, coin on the pan. Close the gripper. Pose the arm so
-the gripper points down with its tip **just above** the coin (0-5 mm).
-*What happens:* torque on; the arm sags a little, then lifts ~2 cm clear. It lowers shoulder_lift in steps; after
-each step it waits 1 s and asks for the scale reading. **Type the grams and press Enter** (Enter alone = 0 g;
-`q` = stop pressing). It stops at 5 N (~510 g), then steps back up through the same positions, asking again.
-About 25-35 readings.
+check of the signal latchbench's telemetry controller uses; servosense predicts a slope between two friction bounds
+that the report prints (sim SO-101 at 7.4 V: 55-90 counts/N).
+*What happens (the screen says all of this step by step):* with the motors off, you put the tared scale with a coin
+on it in front of the arm, close the gripper and hold the arm so the gripper points down just above the coin, then
+press Enter. The motors hold the arm, it lifts ~2 cm and then comes down in small steps. After each step type the
+grams the scale shows and press Enter (just Enter = 0; `q` = stop pressing). It stops at about 510 g, goes back up
+in the same steps asking again (about 30 readings), and at the end asks for two distances in cm, measured along the
+table from the centre of the shoulder motor (motor 2) and of the elbow motor (motor 3) to the gripper tip (Enter to
+skip; they are only needed for the predicted slope).
 
 ### 5. Reference poses (sim / real joint zeros): 3 min
 
@@ -142,10 +139,10 @@ About 25-35 readings.
 python -m servosense.calibrate pose
 ```
 
-*Measures:* raw counts at poses you set by hand (torque off: support the arm). Suggested labels: `calib_middle` (the
-lerobot-calibrate middle pose), `forearm_level` (the lift/lower pose), `arm_straight` (whole arm stretched forward
-horizontally). `isaaclab_so101.mapping` currently maps real to sim by stretching the calibration range onto the USD
-joint limits; these poses let us replace that with measured offsets.
+*Measures:* raw counts at three poses you set by hand with the motors off (the screen asks for them one by one; `s`
+skips one): the lerobot-calibrate **middle** pose, the folded **rest** pose (parts against their stops, so it repeats
+exactly), and the arm **straight** forward and level. `isaaclab_so101.mapping` currently maps real to sim by stretching
+the calibration range onto the USD joint limits; these poses let us replace that with measured offsets.
 
 ### 6. Fit and report (1 min)
 
@@ -167,7 +164,7 @@ Commit the raw runs with the report so every number can be audited.
 ## Dry run without hardware
 
 ```bash
-python -m servosense.calibrate --sim all --out /tmp/hw_sim
+python -m servosense.calibrate all --sim --out /tmp/hw_sim
 ```
 
 Runs every experiment on `SimBus` (six 1-DOF joints driven by `STS3215Model`, with a 5.3 V supply, error_gain 0.24

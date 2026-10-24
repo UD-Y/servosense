@@ -223,8 +223,17 @@ def fit_liftlower(rows: list[dict], mu_m: float, prior: STS3215Params) -> dict:
                        arm_gravity_torque=float(t0), friction_base=float(a - t0 * (1 + mu_e)),
                        load_per_nm_lift=float(lu), load_per_nm_lower=float(ld), ratio=float(ld / lu))  # fmt: skip
         else:
-            band = [(lf["tau"] - lw["tau"]) / 2 for lf in lift for lw in lower if lf["dT"] == lw["dT"]]
-            res["half_band_tau"] = float(np.mean(band)) if band else float("nan")
+            # One mass (e.g. 0 g only): two equations, so take friction_base (+ viscous at this speed) from the prior
+            # and solve the arm's own gravity torque T and mu_e:  A = tau_up (1 - mu_m) = T (1 + mu_e) + f,
+            # B = tau_dn (1 + mu_m) = T (1 - mu_e) - f   ->   T = (A + B) / 2,  mu_e = (A - B - 2 f) / (2 T).
+            pairs = [(lf, lw) for lf in lift for lw in lower if lf["dT"] == lw["dT"]]
+            if pairs:
+                f = prior.friction_base + prior.friction_viscous * omega
+                a = np.mean([lf["tau"] for lf, _ in pairs]) * (1 - mu_m)
+                b = np.mean([lw["tau"] for _, lw in pairs]) * (1 + mu_m)
+                t = (a + b) / 2
+                res.update(single_mass=True, arm_gravity_torque=float(t), mu_e=float((a - b - 2 * f) / (2 * t)),
+                           half_band_tau=float((a - b) / 2))  # fmt: skip
         out[f"{v:g}"] = res
     return out
 
@@ -348,13 +357,14 @@ def measured_params(res: dict, prior: STS3215Params, resistance: float) -> tuple
     ll = res["liftlower"]
     fast = [v for v in ll.values() if "mu_e" in v and v["omega"] > 1.3 * prior.dtheta_stribeck]  # s(w) < 1e-5
     slow = [v for v in ll.values() if "mu_e" in v and v["omega"] < 0.5 * prior.dtheta_stribeck]
+    note = " (one mass: friction_base from the prior)" if any(v.get("single_mass") for v in fast + slow) else ""
     if fast:
         upd["load_friction_external"] = max(0.0, fast[0]["mu_e"])
-        prov["load_friction_external"] = f"lift/lower at {math.degrees(fast[0]['omega']):.0f} deg/s"
+        prov["load_friction_external"] = f"lift/lower at {math.degrees(fast[0]['omega']):.0f} deg/s{note}"
         if slow:
             upd["load_friction_external_stribeck"] = max(0.0, slow[0]["mu_e"] - fast[0]["mu_e"])
-            prov["load_friction_external_stribeck"] = "lift/lower slow minus fast"
-    if slow:
+            prov["load_friction_external_stribeck"] = f"lift/lower slow minus fast{note}"
+    if slow and "friction_base" in slow[0]:
         upd["friction_base"] = max(0.0, slow[0]["friction_base"])
         prov["friction_base"] = f"lift/lower at {math.degrees(slow[0]['omega']):.0f} deg/s"
     return dataclasses.replace(prior, **upd), prov
@@ -408,7 +418,8 @@ def report(res: dict, prior: STS3215Params, measured: STS3215Params, prov: dict,
                      f"{r['ratio_pred']:.3f} | {_f(r.get('torque_scale'))} | {_f(r.get('friction_base'))} | "
                      f"{_f(r.get('load_per_nm_lift'), '.0f')} | {_f(r.get('load_per_nm_lower'), '.0f')} |")  # fmt: skip
         L += ["", "Torque scale = measured / modelled motor torque per unit added load (1.0: kt, R and V are right).",
-              "With one mass only, the table shows nothing fitted; run at least 0 g and two masses.", ""]
+              "With one mass only (e.g. 0 g), mu_e assumes the prior friction_base and there is no torque scale; "
+              "two or more masses fit both.", ""]
     for p in res["press"]:
         L += [f"## Press on a scale ({p['joint']}): the contact signal", "",
               f"Run `{p['run']}`.", "", "| quantity | measured | predicted |", "|---|---|---|"]
