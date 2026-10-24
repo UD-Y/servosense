@@ -1,105 +1,185 @@
-# Calibration protocol (real SO-101)
+# Hardware validation run-book (real SO-101)
 
-The default parameters come from Rhoban BAM's identification of one STS3215 at Feetech's default gain (P = 32) and
-from the datasheet (see [DERIVATION.md](DERIVATION.md)). Five things cannot be known without a real arm. This
-protocol measures them with the arm's own registers, through LeRobot, in about an hour, with no extra sensors
-except a kitchen scale.
+servosense predicts what a Feetech STS3215 reports in `Present_Load` and `Present_Current`. Its default parameters
+come from Rhoban BAM's identification of one STS3215 at Feetech's default gain (P = 32) and from the datasheet
+([DERIVATION.md](DERIVATION.md)). This run-book measures what only a real arm can tell, using the arm's own registers
+through LeRobot, a kitchen scale and a few household items. It takes about an hour. The scripts are in
+`servosense.calibrate`; the fit writes a report that sets the measured value next to each servosense prediction.
 
-**Status: written, not yet run on hardware.**
+**Status:** scripts verified end to end on a simulated arm (`tests/test_calibrate.py`: the fit recovers the hidden
+parameters of the simulated servo) and `inventory` run on a real SO-101 follower (24 Oct 2026). The other experiments
+have not yet run on hardware.
 
-| # | Measures | Why it matters | Equipment |
+## What the arm already told us (inventory, 24 Oct 2026)
+
+- **Supply 5.3-5.4 V, not 7.4 V.** `Present_Voltage` reads 53-54 on every servo; `Max_Voltage_Limit` = 80 marks the
+  7.4 V STS3215 (model 777, firmware 3.10). At 5.3 V the stall torque is ~0.72x the 7.4 V value and each newton of
+  contact gives ~1.4x more Present_Load counts. The measured preset uses the measured voltage.
+- `Minimum_Startup_Force` = 16 on all servos (servosense assumed 0); the stall test measures its effect.
+- LeRobot gains as expected: P = 16, I = 0, D = 32. Gripper: Max_Torque_Limit 500, Overload_Torque 25 %.
+- One read of six registers on all six servos takes 6 ms: 30 Hz logging has plenty of margin.
+
+## Items to prepare
+
+| # | Item | Used in | Notes |
 |---|---|---|---|
-| 1 | `error_gain` at LeRobot's P = 16 | sets duty per degree of error, i.e. stiffness and saturation angle | a hard stop (padded block) |
-| 2 | Present_Load direction bit, Present_Current scale, `resistance` | sign convention of the telemetry; current vs duty | same as 1 |
-| 3 | gearbox friction `friction_base`, `load_friction_external` | the push vs back-drive asymmetry | 2 known masses (e.g. 100 g, 200 g) |
-| 4 | Present_Load per newton at the gripper tip | the contact signal itself: the sim-to-real check | kitchen scale (0.1 N or better) |
-| 5 | sim and real joint zeros | to replay sim actions on the real arm | the LeRobot calibration file |
+| 1 | SO-101 **follower** with its usual power supply, USB to the laptop | all | The leader arm is not needed. |
+| 2 | Kitchen scale, **1 g resolution or better**, >= 1 kg capacity | masses, press | Check it does not auto-switch-off within ~3 min and does not "auto-zero" slowly applied loads (press a finger slowly: the reading must follow). |
+| 3 | A rigid block 1-3 cm wide (wooden block, hard plastic part, thick rubber eraser) | stall (gripper) | Not cardboard or foam alone: too soft. A layer of tape on it is fine. |
+| 4 | A heavy stack of books (>= 2 kg) or a clamp + wooden block | stall (shoulder_pan) | The arm pushes sideways into it with ~5 N; it must not slide. |
+| 5 | Two masses of about **100 g and 200 g**, weighed on the scale to 1 g | lift/lower | Zip bags of coins or washers, or small water bottles. **Tape them to the forearm** rather than hanging them: a hanging mass swings at the turnarounds. |
+| 6 | Tape (masking or electrical) | lift/lower, press | |
+| 7 | Ruler or tape measure, mm marks | lift/lower, press | For lever arms (horizontal distance from a joint axis to a point). |
+| 8 | Phone with a spirit-level / inclinometer app | lift/lower, pose | To set the forearm horizontal. |
+| 9 | A coin or small hard pad | press | Put on the scale pan so the gripper tip presses on something hard. |
+| 10 | Clear table area of ~60 cm around the arm; a few books to raise the scale if needed | press | |
+| 11 | Pen and paper (or a phone note) | lift/lower, press | Record masses and lever arms before each run. |
 
-## Setup
+## Before you start
 
-- LeRobot SO-101 follower, calibrated with `lerobot-calibrate` (LeRobot writes P = 16, I = 0, D = 32).
-- Read registers with `servosense.lerobot_hw.read_servo_telemetry(robot.bus)`. It returns Present_Load
-  (signed, LeRobot-decoded) and Present_Current (raw counts), decoded exactly like the simulated bus. Read
-  Present_Position and Present_Voltage with `robot.bus.sync_read(name, normalize=False)`.
-- Log at 30 Hz; average 30 samples (1 s) per measurement point. The ±1 count noise then drops to about 0.2 counts.
-- **Safety:** a stall above Overload_Torque (80 %) for Protection_Time (2 s) triggers overload protection. Keep every
-  stall point under 1.5 s, or set Max_Torque_Limit to 500 for tests 1 and 2. Pad all hard stops.
-
-## 1. Firmware error gain at P = 16 (stall slope)
-
-1. Drive the elbow (`elbow_flex`) slowly onto a padded hard stop and stop when it touches. Read `Present_Position`
-   = `p0` (counts).
-2. For `k = 0, 5, 10, ..., 150` counts (up to ~13°, below duty saturation): write `Goal_Position = p0 + k`, wait
-   0.3 s, average Present_Load over 1 s, then return to `p0` for 1 s (protection timer reset).
-3. The joint does not move (ω = 0), so `duty = err · kp_fw · error_gain`, with `err = k · 2π/4096` rad.
-   Fit `Present_Load = a · k + b` for the points above the dead zone:
-
-   ```
-   error_gain = a · 4096 / (2π · 1000 · 16)      # 1/rad per unit P
-   ```
-
-   Default: 0.192 (Rhoban oscilloscope value 0.166 × fitted ratio 1.156, measured at P = 32).
-   The randomization range is ×[0.5, 2] until this is measured.
-4. Read off the zero-crossing too: `|b|` > 0 at small `k` gives `min_startup_duty` (Present_Load / 1000), and the
-   largest `k` with Present_Load = 0 gives `dead_zone_counts`.
-5. Repeat on `shoulder_lift` (against the base stop) to check that the gain is the same per servo.
-
-## 2. Sign convention and current scale
-
-From the same stall points:
-
-- **Direction bit:** record the sign of the decoded Present_Load for a positive `k` (Goal above Present). The sim
-  assumes positive duty means bit 10 is clear (`registers.present_load`). If the real servo is the opposite, flip the sign
-  in `registers.present_load` and say so in the release notes.
-- **Current:** at ω = 0, `I = V · duty / R`. Fit `Present_Current · 0.0065` (A) against
-  `Present_Voltage · 0.1 · Present_Load / 1000` (V): the slope is `1/R`. Default `resistance` = 2.75 Ω (BAM fit);
-  datasheet derivation 2.87 Ω.
-- Check whether Present_Current ever reports a sign (bit 15) when the load reverses. LeRobot reads it raw; the sim
-  reports magnitude.
-
-## 3. Gearbox friction and the push / back-drive asymmetry
-
-1. Hold the arm with the forearm horizontal and hang mass `m` at a measured lever `r` from the elbow axis
-   (gravity torque `T = m g r`, plus the arm's own, measured with no mass).
-2. **Lift:** ramp `Goal_Position` of `elbow_flex` upward at 5°/s through ±10° around horizontal; average Present_Load
-   while moving through horizontal. The motor drives the load.
-3. **Lower:** ramp downward through the same angle at 5°/s. The load drives the motor.
-4. The model predicts motor torque `T + budget` when lifting and `T - budget` when lowering, with
-   `budget ≈ friction_base + μ_e·T + μ_m·τ` (stribeck terms vanish at 5°/s). With two masses (and none), solve the
-   three equations for `friction_base`, `μ_e` and the duty-to-torque scale. Defaults: `friction_base` = 0.053 N·m,
-   `μ_e` = 0.24 (+0.15 near rest), `μ_m` = 0.039.
-5. Report the ratio `ΔLoad(lower) / ΔLoad(lift)` for the same mass change. The sim predicts about 0.4 to 0.6. This is the
-   asymmetry the benchmark's telemetry controller relies on.
-
-## 4. Contact signal at the gripper (sim-to-real check)
-
-1. Put a kitchen scale under the gripper tip, about 1 cm below it, with the arm in the press-test pose of
-   `latchbench/scripts/hold_test.py`.
-2. Ramp `shoulder_lift` down at 2°/s until the scale reads ~8 N, then back up. Log the scale reading (by hand or
-   with a phone camera on the display, synced to the log) and Present_Load on `shoulder_lift` and `elbow_flex`.
-3. Fit Present_Load vs force on the pressing branch: counts per newton, and the noise floor at zero force. The
-   simulated SO-101 gives about 55 to 90 counts/N on `shoulder_lift` (results/hold_test*), and the 1-DOF push-wall
-   example 84.5 counts/N at 0.2 m. The smallest detectable force is `3 counts / slope`.
-4. Compare the unloading branch: the hysteresis between pressing and releasing is the stiction band.
-
-## 5. Joint zeros (sim and real)
-
-The sim's joint zero is the USD pose; the real arm's zero comes from `lerobot-calibrate` (homing offsets and ranges
-in `~/.cache/huggingface/lerobot/calibration/robots/so101_follower/<id>.json`). `isaaclab_so101.mapping`
-(`motor_norm_to_sim_radians`, `sim_radians_to_motor_norm`) converts between them. Record the per-joint offset
-between the real arm at its calibration pose and the sim at the same pose, and store the calibration file next to
-any dataset meant for the real arm. Don't fake it: a dataset without the real calibration file can't be replayed.
-
-## Writing the results back
-
-```python
-import dataclasses
-from servosense import STS3215_7V4, so101_follower
-
-measured = dataclasses.replace(STS3215_7V4, error_gain=..., resistance=..., friction_base=...,
-                               load_friction_external=..., min_startup_duty=..., dead_zone_counts=...)
-params = so101_follower(measured)   # gripper overrides applied on top
+```bash
+conda activate lerobot                      # the env with lerobot; servosense is installed in it (pip install -e)
+cd ~/work/servosense
+export SERVOSENSE_PORT=/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B61033760-if00   # the FOLLOWER
+python -m servosense.calibrate inventory    # read-only: checks the connection and settings
 ```
 
-Then rerun `pytest -q` and `python examples/push_wall.py`, and narrow `RandomizationRanges` around the measured
-values (e.g. `error_gain` ×[0.8, 1.25]). Commit the raw logs with the fit so the numbers can be audited.
+Runs are saved to `results/hw/<today>/` (one `.npz` + `.json` per run). Repeat any experiment as often as you like:
+every run in the folder is used by the fit, and the report lists runs by file name.
+
+**Safety rules built into the scripts**
+
+- The arm holds its current pose when torque switches on (goal = present position): no jump.
+- Each run stops itself (and freezes the arm in place) if any servo stays above 90 % of its overload threshold for
+  1 s, goes above 55 C, or the supply drops below 4.2 V. The stall and press tests stop well before that (70 %).
+  The servo's own overload protection (100 % for 2 s) never latches.
+- **Ctrl-C** at any time freezes the arm where it is. At the end of each run the script asks you to support the arm
+  before it switches torque off (type `k` to leave it holding).
+- Hard stop: unplug the power supply.
+- Keep fingers out of the gripper jaws and out of the arm's swing.
+
+## The experiments (run in this order)
+
+### 1. Noise and sign check (2 min)
+
+```bash
+python -m servosense.calibrate noise
+```
+
+*Measures:* the real read rate, the noise of Present_Load / Present_Current at rest (servosense assumes +-1 count),
+and which way Present_Load moves when a force pushes the gripper.
+*Setup:* arm in a relaxed pose in free space, nothing touching it.
+*What happens:* torque on, 10 s still (hands off). Then the screen says PUSH UP / DOWN / LEFT / RIGHT: push the
+gripper tip with one finger, lightly (about 1-2 N, like pressing a light switch), for the 4 s countdown, then let go.
+
+### 2. Stall staircase (firmware gain, start-up duty, dead zone, sign, resistance): 3-5 min per joint
+
+```bash
+python -m servosense.calibrate stall --joint gripper
+python -m servosense.calibrate stall --joint shoulder_pan
+```
+
+*Measures:* how much duty the firmware's P loop outputs per count of position error at LeRobot's P = 16
+(`error_gain`, the biggest unknown: the sim randomizes it x[0.5, 2]), the start-up duty (`Minimum_Startup_Force`),
+the dead zone, the direction convention of Present_Load's sign bit, and the motor resistance (current vs voltage x duty).
+Physics: at a stall the joint does not move, so Present_Load is the P loop output alone.
+
+*Setup, gripper:* open the gripper partly (a jaw gap a bit wider than the block, e.g. by hand with torque off or in
+teleop), put the block between the jaws, keep fingers away.
+*Setup, shoulder_pan:* fold the arm so the gripper is low, put the book stack (or clamped block) 2-4 cm to one side of
+the forearm/wrist so the pan joint meets it after a few degrees. Gravity does not load this joint, so its dead zone
+is visible.
+*What happens:* the joint first jogs ~4 deg and asks "did it move toward the block?" (answer y/n: this sets the
+direction). It then moves slowly (3 deg/s) until it touches, and pushes in small steps (1 s each, with 1 s rests).
+The last step is about 56 % duty on body joints, 17 % on the gripper. Each step prints its error and Present_Load.
+
+*Optional:* `--joint elbow_flex` against a block under the forearm gives a third gain value (dead zone not visible:
+gravity pre-loads it).
+
+### 3. Lift / lower under a mass (gearbox friction asymmetry): 3 runs, ~2 min each + set-up
+
+Measure first: the **horizontal distance from the elbow_flex axis to the center of the taped mass**, in metres.
+
+```bash
+python -m servosense.calibrate liftlower --mass-g 0
+python -m servosense.calibrate liftlower --mass-g 101 --lever-m 0.150    # your weighed mass and measured lever
+python -m servosense.calibrate liftlower --mass-g 203 --lever-m 0.150
+```
+
+*Measures:* the core claim of servosense. Lifting, the motor drives the load through the gearbox; lowering, the load
+back-drives it. The gearbox friction grows with the load (BAM model m5), so Present_Load changes less per newton
+when the load drives (predicted ratio ~0.40 near rest, ~0.57 at speed). Fits `load_friction_external`, its near-rest
+(Stribeck) part, `friction_base`, and a torque scale that checks kt, R and the supply voltage together (1.0 = right).
+*Setup:* upper arm about vertical, **forearm horizontal** (phone level on the forearm), wrist straight. Use the
+**same pose for all three runs** (mark it, or note the inventory-style counts the script prints). Tape the mass on
+top of the forearm at the measured distance.
+*What happens:* the elbow sweeps +-15 deg around the pose: about 16 s at 5 deg/s, then 16 s at 30 deg/s. The
+firmware generates the constant-speed motion (Goal_Velocity, reset afterwards).
+
+### 4. Press on the scale (contact signal in newtons): ~10 min
+
+Measure first: the horizontal distance from the **shoulder_lift axis** to the gripper tip (contact point), and from
+the **elbow_flex axis** to the tip.
+
+```bash
+python -m servosense.calibrate press --lever-m 0.24 --elbow-lever-m 0.11
+```
+
+*Measures:* Present_Load counts per newton at the gripper tip on shoulder_lift and elbow_flex, the noise floor at
+0 N, the smallest detectable force, and the stiction band (press vs release at the same goal). This is the sim-to-real
+check of the signal latchbench's telemetry controller uses; servosense predicts a slope between the two friction
+bounds the report prints (sim SO-101 at 7.4 V: 55-90 counts/N).
+*Setup:* scale on the table (raise it on books if needed), tared, coin on the pan. Close the gripper. Pose the arm so
+the gripper points down with its tip **just above** the coin (0-5 mm).
+*What happens:* torque on; the arm sags a little, then lifts ~2 cm clear. It lowers shoulder_lift in steps; after
+each step it waits 1 s and asks for the scale reading. **Type the grams and press Enter** (Enter alone = 0 g;
+`q` = stop pressing). It stops at 5 N (~510 g), then steps back up through the same positions, asking again.
+About 25-35 readings.
+
+### 5. Reference poses (sim / real joint zeros): 3 min
+
+```bash
+python -m servosense.calibrate pose
+```
+
+*Measures:* raw counts at poses you set by hand (torque off: support the arm). Suggested labels: `calib_middle` (the
+lerobot-calibrate middle pose), `forearm_level` (the lift/lower pose), `arm_straight` (whole arm stretched forward
+horizontally). `isaaclab_so101.mapping` currently maps real to sim by stretching the calibration range onto the USD
+joint limits; these poses let us replace that with measured offsets.
+
+### 6. Fit and report (1 min)
+
+```bash
+python -m servosense.calibrate fit results/hw/$(date +%F)
+```
+
+Writes `report.md` (measured vs predicted, per experiment), `measured_params.json`, `fit.json` and figures
+(`pip install matplotlib` in the env for figures) into the same folder. The report ends with the measured preset:
+
+```python
+MEASURED = dataclasses.replace(STS3215_7V4, vin=..., error_gain=..., ...)
+params = so101_follower(MEASURED)
+```
+
+Then narrow `RandomizationRanges` around the measured values and rerun `pytest -q` and `python examples/push_wall.py`.
+Commit the raw runs with the report so every number can be audited.
+
+## Dry run without hardware
+
+```bash
+python -m servosense.calibrate --sim all --out /tmp/hw_sim
+```
+
+Runs every experiment on `SimBus` (six 1-DOF joints driven by `STS3215Model`, with a 5.3 V supply, error_gain 0.24
+and 1.6 % start-up duty hidden in it) and fits them. Use it to see what each prompt and report looks like.
+
+## Notes on the method
+
+- Positions are raw encoder counts; the firmware's P loop works on `Goal_Position - Present_Position` in counts.
+- At 5 deg/s the BAM Stribeck term is fully on (its velocity scale is 0.37 rad/s = 21 deg/s, exponent 10); at
+  30 deg/s it is off. The two speeds separate `load_friction_external` from its near-rest part.
+- Sweeps are profiled by the firmware (Goal_Velocity), not by a 30 Hz goal staircase: with a staircase the duty
+  ripples at the command rate and reads at a fixed phase of the ripple bias Present_Load (found on the simulated arm:
+  -0.05 on mu_e at 30 deg/s).
+- Motor torque is computed from the registers as `kt (V duty - kt w) / R`. The lift/lower torque scale absorbs any
+  error in kt / R; the stall test measures R independently.

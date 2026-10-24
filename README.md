@@ -104,10 +104,16 @@ moving holds small contact torques in gearbox stiction.
 `servosense.lerobot_hw.ServoTelemetryProcessorStep` reads `Present_Load` / `Present_Current` with `sync_read`
 and adds `observation.servo_load` / `observation.servo_current`, decoded exactly like the simulated bus.
 
+`python -m servosense.calibrate` runs the hardware validation (inventory, noise, stall staircase, lift/lower under a
+mass, press on a kitchen scale, reference poses) through LeRobot and fits the logs into a measured preset and a
+sim-vs-real report: see [docs/CALIBRATION_PROTOCOL.md](docs/CALIBRATION_PROTOCOL.md). `--sim` runs it all on a
+simulated arm.
+
 ## Status
 
-v0.1: core model, Isaac Lab actuator and observation terms, LeRobot processor step, and a hardware calibration
-protocol ([docs/CALIBRATION_PROTOCOL.md](docs/CALIBRATION_PROTOCOL.md), not yet run on a real arm).
+v0.1: core model, Isaac Lab actuator and observation terms, LeRobot processor step, and hardware validation scripts
+([docs/CALIBRATION_PROTOCOL.md](docs/CALIBRATION_PROTOCOL.md)): verified on a simulated arm; on a real SO-101 only
+the read-only inventory has run so far (it found a 5.3 V supply, not 7.4 V).
 
 ## License
 
