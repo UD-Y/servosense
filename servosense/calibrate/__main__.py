@@ -91,8 +91,10 @@ def main(argv=None) -> int:
 
         bus = SimBus()
     else:
-        if not args.port:
-            sys.exit("no --port (or $SERVOSENSE_PORT): use the follower's /dev/serial/by-id/... path")
+        if not args.port or not Path(args.port).exists():
+            found = sorted(str(p) for p in Path("/dev/serial/by-id").glob("*")) if Path("/dev/serial/by-id").exists() else []
+            sys.exit(f"port {args.port!r} does not exist. Use the follower's /dev/serial/by-id/... path.\n"
+                     "Connected serial devices:\n  " + ("\n  ".join(found) or "(none: is the arm plugged in and powered?)"))
         bus = open_lerobot_bus(args.port)
     rig = Rig(bus, out, hz=args.hz, calibration=load_calibration(args.robot_id), port=args.port)
     print(f"[rig] {'SIMULATED' if args.sim else args.port}, logging to {out}/ at {args.hz:g} Hz")
